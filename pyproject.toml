@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "windows-software-authenticity-validator"
+version = "0.1.0"
+description = "Safely download and validate Windows software Authenticode signatures"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "MIT"
+authors = [{ name = "Leong Xudong" }]
+keywords = ["authenticode", "code-signing", "powershell", "security", "windows"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Intended Audience :: Information Technology",
+  "Operating System :: Microsoft :: Windows",
+  "Programming Language :: Python :: 3",
+  "Topic :: Security",
+]
+dependencies = ["signify[full]==0.9.2"]
+
+[project.scripts]
+software-authenticity-validator = "windows_software_authenticity_validator.cli:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+include-package-data = true
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+windows_software_authenticity_validator = ["scripts/*.ps1"]
+
+[tool.pytest.ini_options]
+addopts = "-ra"
+testpaths = ["tests"]
