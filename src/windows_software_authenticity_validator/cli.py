@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import hashlib
+import math
 import re
 import sys
 import tempfile
@@ -11,7 +13,7 @@ from typing import Optional, Sequence
 from . import __version__
 from .downloader import DEFAULT_MAX_BYTES, download_file
 from .errors import ValidatorError
-from .models import ValidationReport
+from .models import DownloadResult, ValidationReport
 from .policy import evaluate, operational_failure
 from .portable import inspect_embedded_signatures, verified_rfc3161_time
 from .powershell import inspect_with_powershell
@@ -32,7 +34,9 @@ def build_parser() -> argparse.ArgumentParser:
             "Authenticode signature."
         ),
     )
-    parser.add_argument("url", help="HTTPS software download URL")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("url", nargs="?", help="HTTPS software download URL")
+    source.add_argument("--file", type=Path, help="Inspect an existing local file via a private inert copy")
     parser.add_argument(
         "--expected-sha256",
         type=_sha256,
@@ -125,10 +129,12 @@ def _emit(report: ValidationReport, as_json: bool) -> None:
 def run(args: argparse.Namespace) -> ValidationReport:
     if args.max_mib <= 0:
         raise ValidatorError("--max-mib must be greater than zero.")
-    if args.timeout <= 0:
+    if not math.isfinite(args.timeout) or args.timeout <= 0:
         raise ValidatorError("--timeout must be greater than zero.")
 
     temp_context: Optional[tempfile.TemporaryDirectory[str]] = None
+    if args.file is not None and args.output is not None:
+        raise ValidatorError("--output applies only to URL downloads.")
     if args.output is None:
         temp_context = tempfile.TemporaryDirectory(prefix="wsav-")
         destination = Path(temp_context.name)
@@ -138,14 +144,32 @@ def run(args: argparse.Namespace) -> ValidationReport:
         use_response_filename = False
 
     try:
-        download = download_file(
-            args.url,
-            destination,
-            use_response_filename=use_response_filename,
-            max_bytes=args.max_mib * 1024 * 1024,
-            timeout=args.timeout,
-            allow_http=args.allow_http,
-        )
+        if args.file is not None:
+            source = args.file.resolve(strict=True)
+            if not source.is_file():
+                raise ValidatorError("--file must point to a regular file.")
+            copy = destination / source.name
+            digest = hashlib.sha256()
+            size = 0
+            with source.open("rb") as inp, copy.open("xb") as out:
+                while chunk := inp.read(1024 * 1024):
+                    size += len(chunk)
+                    if size > args.max_mib * 1024 * 1024:
+                        raise ValidatorError("Local file exceeded the configured size limit.")
+                    digest.update(chunk)
+                    out.write(chunk)
+            if not size:
+                raise ValidatorError("Local file is empty.")
+            download = DownloadResult(source.as_uri(), source.as_uri(), copy, size, digest.hexdigest().upper())
+        else:
+            download = download_file(
+                args.url,
+                destination,
+                use_response_filename=use_response_filename,
+                max_bytes=args.max_mib * 1024 * 1024,
+                timeout=args.timeout,
+                allow_http=args.allow_http,
+            )
         portable = inspect_embedded_signatures(download.path)
         timestamp_time = verified_rfc3161_time(portable)
         native = inspect_with_powershell(
@@ -161,6 +185,7 @@ def run(args: argparse.Namespace) -> ValidationReport:
             portable,
             expected_sha256=args.expected_sha256,
             offline=args.offline,
+            allow_http=args.allow_http,
         )
     finally:
         if temp_context is not None:
@@ -170,12 +195,15 @@ def run(args: argparse.Namespace) -> ValidationReport:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    identifier = args.url if args.url is not None else str(args.file)
     try:
         report = run(args)
     except ValidatorError as exc:
-        report = operational_failure(args.url, str(exc))
+        report = operational_failure(identifier, str(exc))
+    except OSError as exc:
+        report = operational_failure(identifier, f"File or system operation failed: {exc}")
     except KeyboardInterrupt:
-        report = operational_failure(args.url, "Operation cancelled by user.")
+        report = operational_failure(identifier, "Operation cancelled by user.")
     _emit(report, args.json)
     return report.exit_code
 

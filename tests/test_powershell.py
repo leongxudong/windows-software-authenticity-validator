@@ -14,6 +14,7 @@ def payload() -> dict[str, object]:
     return {
         "sha256": "a" * 64,
         "signature_status": "Valid",
+        "signature_type": "Authenticode",
         "signature_status_message": "Signature verified.",
         "signer_certificate": {"subject": "CN=Publisher"},
         "timestamp_certificate": {"subject": "CN=TSA"},
@@ -102,3 +103,11 @@ def test_reports_timeout(tmp_path: Path) -> None:
 
     with pytest.raises(InspectionError, match="timed out"):
         inspect_with_powershell(target, powershell_path=str(executable), runner=runner)
+
+
+def test_rejects_nonboolean_chain_status():
+    from windows_software_authenticity_validator.powershell import _parse_result
+    malformed = payload()
+    malformed["certificate_chain_valid"] = "false"
+    with pytest.raises(InspectionError, match="boolean"):
+        _parse_result(malformed)

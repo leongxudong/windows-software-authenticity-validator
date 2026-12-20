@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from dataclasses import asdict
+import re
+from urllib.parse import urlsplit
 from typing import Optional
 
 from .models import (
@@ -24,17 +26,22 @@ def evaluate(
     *,
     expected_sha256: Optional[str] = None,
     offline: bool = False,
+    allow_http: bool = False,
 ) -> ValidationReport:
     checks: list[CheckResult] = [
         CheckResult(
             name="download",
             status=Status.PASS,
-            summary="File downloaded as inert bytes; it was not executed.",
+            summary=("Local file copied as inert bytes; it was not executed." if download.requested_url.startswith("file:") else "File downloaded as inert bytes; it was not executed."),
             details={"size_bytes": download.size_bytes, "final_url": download.final_url},
         )
     ]
 
-    hashes_agree = download.sha256.upper() == native.sha256.upper()
+    if allow_http or any(urlsplit(url).scheme == "http" for url in (download.requested_url, download.final_url)):
+        checks.append(CheckResult(name="transport_security", status=Status.WARNING,
+                                  summary="Unencrypted HTTP was permitted; download provenance is weaker."))
+
+    hashes_agree = bool(re.fullmatch(r"[0-9A-Fa-f]{64}", download.sha256)) and download.sha256.upper() == native.sha256.upper()
     expected_matches = (
         expected_sha256 is None
         or download.sha256.upper() == expected_sha256.upper()
@@ -100,7 +107,7 @@ def evaluate(
     portable_crypto_ok = bool(portable.signatures) and all(
         signature.cryptographically_valid for signature in portable.signatures
     )
-    native_ok = native.signature_status.casefold() == "valid"
+    native_ok = native.signature_status.casefold() == "valid" and native.signature_type.casefold() == "authenticode"
     signature_ok = portable.supported and portable_crypto_ok and native_ok
     checks.append(
         CheckResult(
@@ -113,19 +120,21 @@ def evaluate(
             ),
             details={
                 "windows_status": native.signature_status,
+                "windows_signature_type": native.signature_type,
                 "windows_message": native.signature_status_message,
                 "embedded_signatures_cryptographically_valid": portable_crypto_ok,
             },
         )
     )
 
+    chain_ok = native.certificate_chain_valid is True and native.signer_certificate is not None and bool(native.certificate_chain)
     checks.append(
         CheckResult(
             name="certificate_chain",
-            status=Status.PASS if native.certificate_chain_valid else Status.FAIL,
+            status=Status.PASS if chain_ok else Status.FAIL,
             summary=(
                 "Windows built the signer certificate chain to a trusted root."
-                if native.certificate_chain_valid
+                if chain_ok
                 else "Windows could not build a valid signer certificate chain."
             ),
             details={
@@ -176,6 +185,10 @@ def evaluate(
         )
     )
 
+    if len(portable.signatures) > 1:
+        checks.append(CheckResult(name="multi_signature_scope", status=Status.WARNING,
+                                  summary="Windows reports one selected signer; online chain validation is not independently demonstrated for every embedded signer."))
+
     if offline:
         checks.append(
             CheckResult(
@@ -188,10 +201,10 @@ def evaluate(
         checks.append(
             CheckResult(
                 name="revocation_checking",
-                status=Status.PASS if native.certificate_chain_valid else Status.FAIL,
+                status=Status.PASS if chain_ok and native.revocation_mode == "Online" else Status.FAIL,
                 summary=(
                     "Windows certificate-chain validation used online revocation checking."
-                    if native.certificate_chain_valid
+                    if chain_ok and native.revocation_mode == "Online"
                     else "Online certificate-chain or revocation validation did not pass."
                 ),
             )

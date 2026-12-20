@@ -3,6 +3,9 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import math
+import tempfile
+import http.client
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -37,7 +40,11 @@ class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
 
 
 def _validate_url(url: str, *, allow_http: bool) -> None:
-    parsed = urllib.parse.urlparse(url)
+    try:
+        parsed = urllib.parse.urlparse(url)
+        _ = parsed.port
+    except ValueError as exc:
+        raise DownloadError("Invalid download URL.") from exc
     allowed = {"https"}
     if allow_http:
         allowed.add("http")
@@ -46,7 +53,7 @@ def _validate_url(url: str, *, allow_http: bool) -> None:
         raise DownloadError(f"Only {schemes} download URLs are accepted.")
     if not parsed.hostname:
         raise DownloadError("The download URL must contain a hostname.")
-    if parsed.username or parsed.password:
+    if parsed.username is not None or parsed.password is not None:
         raise DownloadError("Credentials embedded in download URLs are not accepted.")
 
 
@@ -63,11 +70,11 @@ def safe_filename(url: str, headers: Any = None) -> str:
     candidate = _filename_from_headers(headers)
     if not candidate:
         candidate = Path(urllib.parse.unquote(urllib.parse.urlparse(url).path)).name
-    candidate = Path(candidate or "downloaded-software.bin").name
+    candidate = (candidate or "downloaded-software.bin").replace("\\", "/").rsplit("/", 1)[-1]
     candidate = re.sub(r"[^A-Za-z0-9._()\- ]", "_", candidate).strip(" .")
     if not candidate:
         candidate = "downloaded-software.bin"
-    stem = Path(candidate).stem.upper()
+    stem = candidate.split(".", 1)[0].rstrip(" ").upper()
     if stem in _WINDOWS_RESERVED_NAMES:
         candidate = f"_{candidate}"
     return candidate[:180]
@@ -85,6 +92,8 @@ def download_file(
 ) -> DownloadResult:
     """Download *url* as inert bytes and calculate SHA-256 while streaming."""
     _validate_url(url, allow_http=allow_http)
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise DownloadError("Timeout must be finite and positive.")
     if max_bytes <= 0:
         raise DownloadError("The maximum download size must be greater than zero.")
 
@@ -103,11 +112,14 @@ def download_file(
         if use_response_filename:
             destination = Path(destination) / safe_filename(final_url, response.headers)
         content_length = response.headers.get("Content-Length")
+        announced_size = None
         if content_length:
             try:
                 announced_size = int(content_length)
-            except ValueError:
-                announced_size = 0
+            except ValueError as exc:
+                raise DownloadError("Invalid Content-Length.") from exc
+            if announced_size < 0:
+                raise DownloadError("Invalid Content-Length.")
             if announced_size > max_bytes:
                 raise DownloadError(
                     f"Download is larger than the configured limit of {max_bytes} bytes."
@@ -116,12 +128,16 @@ def download_file(
         destination = Path(destination)
         if destination.exists():
             raise DownloadError(f"Refusing to overwrite existing path: {destination}")
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        partial_path = destination.with_name(destination.name + ".part")
         digest = hashlib.sha256()
         size = 0
+        partial_path = None
         try:
-            with partial_path.open("xb") as output:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            # Create our own unique temporary file. An atomic hard link publishes a
+            # complete file only if the destination does not already exist.
+            with tempfile.NamedTemporaryFile(mode="wb", prefix=".wsav-", suffix=".part",
+                                             dir=destination.parent, delete=False) as output:
+                partial_path = Path(output.name)
                 while True:
                     chunk = response.read(CHUNK_SIZE)
                     if not chunk:
@@ -133,10 +149,17 @@ def download_file(
                         )
                     digest.update(chunk)
                     output.write(chunk)
-            os.replace(partial_path, destination)
-        except Exception:
-            partial_path.unlink(missing_ok=True)
-            raise
+            if size == 0 or (announced_size is not None and size != announced_size):
+                raise DownloadError("Download was empty or truncated (Content-Length mismatch).")
+            try:
+                os.link(partial_path, destination)
+            except FileExistsError as exc:
+                raise DownloadError(f"Refusing to overwrite existing path: {destination}") from exc
+        except (OSError, http.client.HTTPException) as exc:
+            raise DownloadError(f"Could not safely save the download: {exc}") from exc
+        finally:
+            if partial_path is not None:
+                partial_path.unlink(missing_ok=True)
 
     return DownloadResult(
         requested_url=url,

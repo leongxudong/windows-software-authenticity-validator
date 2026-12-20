@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from importlib.resources import as_file, files
@@ -33,13 +34,25 @@ def resolve_powershell(explicit_path: Optional[str] = None) -> str:
 
 def _parse_result(payload: dict[str, Any]) -> NativeInspectionResult:
     try:
+        if not isinstance(payload["sha256"], str) or not re.fullmatch(r"[0-9A-Fa-f]{64}", payload["sha256"]):
+            raise ValueError("invalid SHA-256")
+        if type(payload["certificate_chain_valid"]) is not bool:
+            raise ValueError("certificate_chain_valid must be boolean")
+        if payload.get("certificate_valid_at_verification_time") is not None and type(payload["certificate_valid_at_verification_time"]) is not bool:
+            raise ValueError("certificate_valid_at_verification_time must be boolean or null")
+        for key in ("certificate_chain", "certificate_chain_status"):
+            if not isinstance(payload.get(key), list) or any(not isinstance(x, dict) for x in payload[key]):
+                raise ValueError(f"{key} must be an array of objects")
+        for key in ("signer_certificate", "timestamp_certificate"):
+            if payload.get(key) is not None and not isinstance(payload[key], dict):
+                raise ValueError(f"{key} must be an object or null")
         return NativeInspectionResult(
             sha256=str(payload["sha256"]).upper(),
             signature_status=str(payload["signature_status"]),
             signature_status_message=str(payload["signature_status_message"]),
             signer_certificate=payload.get("signer_certificate"),
             timestamp_certificate=payload.get("timestamp_certificate"),
-            certificate_chain_valid=bool(payload["certificate_chain_valid"]),
+            certificate_chain_valid=payload["certificate_chain_valid"],
             certificate_chain_status=list(payload.get("certificate_chain_status") or []),
             certificate_chain=list(payload.get("certificate_chain") or []),
             certificate_valid_at_verification_time=payload.get(
@@ -47,6 +60,7 @@ def _parse_result(payload: dict[str, Any]) -> NativeInspectionResult:
             ),
             verification_time=str(payload["verification_time"]),
             revocation_mode=str(payload["revocation_mode"]),
+            signature_type=str(payload.get("signature_type", "Unknown")),
         )
     except (KeyError, TypeError, ValueError) as exc:
         raise InspectionError(f"PowerShell returned an incomplete result: {exc}") from exc

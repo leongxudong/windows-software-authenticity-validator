@@ -52,7 +52,7 @@ def inspect_embedded_signatures(path: Path) -> PortableInspectionResult:
                     )
                     timestamp_error = None
                     try:
-                        list(
+                        chains = list(
                             counter.verify(
                                 trusted_certificate_store=TRUSTED_CERTIFICATE_STORE,
                                 verification_context_kwargs={
@@ -60,7 +60,7 @@ def inspect_embedded_signatures(path: Path) -> PortableInspectionResult:
                                 },
                             )
                         )
-                        timestamp_valid = True
+                        timestamp_valid = bool(chains)
                     except Exception as exc:
                         timestamp_valid = False
                         timestamp_error = str(exc)
@@ -85,13 +85,15 @@ def inspect_embedded_signatures(path: Path) -> PortableInspectionResult:
 
                 verification_error = None
                 try:
-                    list(
-                        signature.verify(
+                    chains = list(
+                        signed_file.verify_signature(
+                            signature,
+                            expected_hashes={algorithm().name: calculated},
                             strict_validation=True,
                             countersignature_mode="strict",
-                        )
+                        )[2]
                     )
-                    signature_valid = True
+                    signature_valid = bool(chains)
                 except Exception as exc:
                     signature_valid = False
                     verification_error = str(exc)

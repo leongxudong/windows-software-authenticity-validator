@@ -1,5 +1,9 @@
 # Windows Software Authenticity Validator
 
+[![tests](https://github.com/leongxudong/windows-software-authenticity-validator/actions/workflows/tests.yml/badge.svg)](https://github.com/leongxudong/windows-software-authenticity-validator/actions/workflows/tests.yml)
+
+**v0.2 · Alpha**
+
 A defensive Windows command-line tool for inspecting a software download before
 installation. Give it a direct download URL and it will:
 
@@ -89,9 +93,18 @@ software-authenticity-validator `
 Use `py -m windows_software_authenticity_validator` instead of the console command if
 preferred.
 
+Inspect an existing local installer without running it:
+
+```powershell
+software-authenticity-validator --file ".\downloads\setup.exe" --json
+```
+
+The local file is copied to a private temporary directory and never modified.
+
 ### Options
 
 ```text
+--file PATH             Inspect a local file instead of a URL
 --expected-sha256 HASH  Compare with a vendor-published SHA-256 value
 --output PATH           Keep the file at PATH; existing files are never overwritten
 --max-mib N             Maximum accepted download size (default: 2048 MiB)
@@ -139,11 +152,14 @@ SHA-256: 0123456789ABCDEF...
 
 ## Security design and limitations
 
-- HTTPS is required by default, including redirects. HTTP requires an explicit flag.
+- A native catalog-only trust decision cannot substitute for verification of an embedded signature. A file with multiple embedded signatures receives at least WARNING because Windows reports one selected signer.
+- No independently supplied expected hash means that the result does not establish identity as the specific installer you intended to obtain.
+- The Windows online chain check concerns the selected signer at the verification time; a successful chain is not proof of fresh revocation data for every embedded signer or timestamp authority. Offline results always warn.
+
+- HTTPS is required by default, including redirects. HTTP requires an explicit flag and forces at least WARNING.
 - Credentials embedded in URLs are rejected.
-- Downloads are streamed with a size limit and an incomplete `.part` file is removed
-  after an error.
-- Existing output files are never overwritten.
+- Downloads are streamed with a size limit, reject truncated or empty responses, and use unique temporary files. A hard link publishes the completed file without overwriting any existing path (requires a hard-link-capable destination filesystem, such as NTFS).
+- Existing output files are never overwritten. Files retained with `--output` are still untrusted, including after a FAIL; Python downloads do not necessarily have Windows Mark of the Web. Never run a sample based solely on this report.
 - PowerShell is started without a user profile and receives the download only as a
   literal file path for inspection.
 - Online certificate validation depends on the machine's trust store, time, proxy,
@@ -164,9 +180,15 @@ py -m pip install -e .
 pytest
 ```
 
-Most tests use inert byte strings and mocked PowerShell output. The Windows integration
-test only reads the Authenticode metadata of a Windows system binary; it does not run
-the binary.
+Unit tests cover policy, malformed PowerShell responses, safe streaming and race-safe file publication. The Windows integration test reads system-binary metadata without running the binary.
+
+### Live Windows verification
+
+```powershell
+py scripts/validate_windows_lab.py
+```
+
+CI retrieves a Microsoft Sysinternals sample from the official HTTPS endpoint, validates its embedded signature, SHA-256, RFC 3161 token and certificate chain in offline chain mode, changes one byte in a temporary copy, and rejects it. It also rejects an inert unsigned fixture. The expected signed result is **WARNING** because the lab explicitly does not require online revocation. JSON reports and SHA-256 evidence are uploaded to the workflow run; no executable samples are retained in artifacts. The sample may change upstream, so record the actual observed hash. The lab demonstrates PE validation, not MSI or online revocation availability.
 
 ## Technical references
 

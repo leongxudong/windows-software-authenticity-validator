@@ -44,7 +44,7 @@ else {
     $effectiveTime = [DateTimeOffset]::Parse(
         $VerificationTime,
         [Globalization.CultureInfo]::InvariantCulture,
-        [Globalization.DateTimeStyles]::RoundtripKind
+        [Globalization.DateTimeStyles]::None
     )
 }
 
@@ -70,7 +70,7 @@ if ($null -ne $certificate) {
         }
         $chain.ChainPolicy.RevocationFlag = [System.Security.Cryptography.X509Certificates.X509RevocationFlag]::ExcludeRoot
         $chain.ChainPolicy.VerificationFlags = [System.Security.Cryptography.X509Certificates.X509VerificationFlags]::NoFlag
-        $chain.ChainPolicy.ApplicationPolicy.Add(
+        [void]$chain.ChainPolicy.ApplicationPolicy.Add(
             [System.Security.Cryptography.Oid]::new('1.3.6.1.5.5.7.3.3')
         )
         $chain.ChainPolicy.VerificationTime = $effectiveTime.LocalDateTime
@@ -109,6 +109,7 @@ if ($null -ne $certificate) {
 $result = [ordered]@{
     sha256 = $fileHash
     signature_status = $signature.Status.ToString()
+    signature_type = $signature.SignatureType.ToString()
     signature_status_message = $signature.StatusMessage
     signer_certificate = Convert-Certificate $certificate
     timestamp_certificate = Convert-Certificate $signature.TimeStamperCertificate

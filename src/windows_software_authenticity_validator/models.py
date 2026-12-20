@@ -38,6 +38,8 @@ class TimestampResult:
     def valid_rfc3161(self) -> bool:
         return (
             self.kind == "RFC3161"
+            and self.present is True
+            and bool(self.signing_time)
             and self.imprint_match is True
             and self.cryptographically_valid is True
         )
@@ -76,6 +78,7 @@ class NativeInspectionResult:
     certificate_valid_at_verification_time: Optional[bool]
     verification_time: str
     revocation_mode: str
+    signature_type: str = "Unknown"
 
 
 @dataclass(frozen=True)

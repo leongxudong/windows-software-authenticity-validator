@@ -117,3 +117,23 @@ def test_unsupported_file_fails(download, native) -> None:
     )
     report = evaluate(download, native, unsupported)
     assert by_name(report, "embedded_authenticode_digest").status is Status.FAIL
+
+
+def test_catalog_signature_cannot_pass(download, native, portable):
+    report = evaluate(download, replace(native, signature_type="Catalog"), portable)
+    assert by_name(report, "authenticode_signature").status is Status.FAIL
+
+
+def test_missing_online_revocation_evidence_fails(download, native, portable):
+    report = evaluate(download, replace(native, revocation_mode="NoCheck"), portable)
+    assert by_name(report, "revocation_checking").status is Status.FAIL
+
+
+def test_http_permission_warns(download, native, portable):
+    report = evaluate(download, native, portable, allow_http=True)
+    assert by_name(report, "transport_security").status is Status.WARNING
+
+
+def test_multiple_signatures_warn(download, native, portable):
+    report = evaluate(download, native, replace(portable, signatures=portable.signatures * 2))
+    assert report.overall_status is Status.WARNING

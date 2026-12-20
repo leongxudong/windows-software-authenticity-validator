@@ -79,4 +79,5 @@ def native() -> NativeInspectionResult:
         certificate_valid_at_verification_time=True,
         verification_time="2026-01-01T00:00:00Z",
         revocation_mode="Online",
+        signature_type="Authenticode",
     )

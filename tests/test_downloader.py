@@ -143,3 +143,39 @@ def test_rejects_https_to_http_final_url(tmp_path: Path) -> None:
             tmp_path / "setup.exe",
             opener=FakeOpener(response),
         )
+
+
+def test_truncated_response_rejected(tmp_path):
+    destination = tmp_path / "file.exe"
+    response = FakeResponse(b"short", "https://example.test/file.exe", {"Content-Length": "100"})
+    with pytest.raises(DownloadError, match="truncated"):
+        download_file(response.geturl(), destination, opener=FakeOpener(response))
+    assert not destination.exists()
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_preserve_preexisting_partial(tmp_path):
+    destination = tmp_path / "file.exe"
+    preexisting = tmp_path / "file.exe.part"
+    preexisting.write_bytes(b"do not delete")
+    response = FakeResponse(b"file", "https://example.test/file.exe")
+    download_file(response.geturl(), destination, opener=FakeOpener(response))
+    assert preexisting.read_bytes() == b"do not delete"
+
+
+def test_destination_created_during_download_not_overwritten(tmp_path):
+    destination = tmp_path / "file.exe"
+    class RacingResponse(FakeResponse):
+        def read(self, size):
+            if not destination.exists():
+                destination.write_bytes(b"another writer")
+            return super().read(size)
+    response = RacingResponse(b"new bytes", "https://example.test/file.exe")
+    with pytest.raises(DownloadError, match="overwrite"):
+        download_file(response.geturl(), destination, opener=FakeOpener(response))
+    assert destination.read_bytes() == b"another writer"
+    assert list(tmp_path.iterdir()) == [destination]
+
+
+def test_reserved_device_name_with_multiple_extensions():
+    assert safe_filename("https://example.test/NUL.a.exe") == "_NUL.a.exe"
