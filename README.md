@@ -109,7 +109,7 @@ The local file is copied to a private temporary directory and never modified.
 --output PATH           Keep the file at PATH; existing files are never overwritten
 --max-mib N             Maximum accepted download size (default: 2048 MiB)
 --timeout SECONDS       Timeout for download and PowerShell inspection
---offline               Disable revocation checks and force at least WARNING
+--offline               Disable explicit Windows chain revocation checks and force at least WARNING
 --allow-http            Permit unencrypted HTTP; HTTPS is required by default
 --powershell PATH       Select a PowerShell executable
 --json                  Return structured JSON
@@ -152,6 +152,7 @@ SHA-256: 0123456789ABCDEF...
 
 ## Security design and limitations
 
+- `--offline` disables only the explicit Windows X509Chain revocation mode; Windows signature inspection and chain construction may still use the network (for example, intermediate certificates). It is not an air-gapped execution guarantee.
 - A native catalog-only trust decision cannot substitute for verification of an embedded signature. A file with multiple embedded signatures receives at least WARNING because Windows reports one selected signer.
 - No independently supplied expected hash means that the result does not establish identity as the specific installer you intended to obtain.
 - The Windows online chain check concerns the selected signer at the verification time; a successful chain is not proof of fresh revocation data for every embedded signer or timestamp authority. Offline results always warn.
@@ -188,7 +189,11 @@ Unit tests cover policy, malformed PowerShell responses, safe streaming and race
 py scripts/validate_windows_lab.py
 ```
 
-CI retrieves a Microsoft Sysinternals sample from the official HTTPS endpoint, validates its embedded signature, SHA-256, RFC 3161 token and certificate chain in offline chain mode, changes one byte in a temporary copy, and rejects it. It also rejects an inert unsigned fixture. The expected signed result is **WARNING** because the lab explicitly does not require online revocation. JSON reports and SHA-256 evidence are uploaded to the workflow run; no executable samples are retained in artifacts. The sample may change upstream, so record the actual observed hash. The lab demonstrates PE validation, not MSI or online revocation availability.
+CI retrieves a Microsoft Sysinternals sample from the official HTTPS endpoint, validates its embedded signature, SHA-256, RFC 3161 token and certificate chain in offline chain mode, changes one byte in a temporary copy, and rejects it. It also rejects an inert unsigned fixture. The expected signed result is **WARNING** because the lab explicitly does not require online revocation. JSON reports and SHA-256 evidence are uploaded to the workflow run; no executable samples are retained in artifacts. The sample may change upstream, so record the actual observed hash. The lab separately records an online revocation verdict. If revocation infrastructure is unavailable, the report must say FAIL rather than claim success. A successful lab does not imply online revocation succeeded; inspect its evidence. The lab demonstrates PE validation, not MSI.
+
+## Observed verification
+
+[Verified Windows run, 20 December 2026 (SGT)](https://github.com/leongxudong/windows-software-authenticity-validator/actions/runs/50569671130): all five jobs passed, including 47 tests on each Windows Python version and a real Microsoft-signed PE. Verified the signed image digest, native and independent signature verification, valid RFC 3161 timestamp, offline chain, and rejection of tampered/unsigned inputs. Signed fixture SHA-256: `f3d671b4bab4714746d0034104363d4f6deef591e979e8e37170803e8960487d`. Offline chain mode intentionally returned WARNING.
 
 ## Technical references
 

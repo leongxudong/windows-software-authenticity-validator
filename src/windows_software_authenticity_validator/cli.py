@@ -62,7 +62,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--offline",
         action="store_true",
-        help="disable online revocation checks; always produces at least WARNING",
+        help="disable explicit Windows chain revocation checks; always produces at least WARNING",
     )
     parser.add_argument(
         "--allow-http",

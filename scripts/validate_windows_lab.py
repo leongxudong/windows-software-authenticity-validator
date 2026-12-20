@@ -75,11 +75,27 @@ def main():
         unsigned.write_bytes(b"WSAV intentionally inert unsigned test fixture")
         reject = invoke(["--file", unsigned, "--offline"], output / "unsigned.json", 2)
         assert check(reject, "embedded_authenticode_digest")["status"] == "FAIL", reject
+        # Online trust is a separate environmental observation. Network/CRL failures
+        # are not a signature-validation regression and must never be reported PASS.
+        proc = subprocess.run([sys.executable, "-m", "windows_software_authenticity_validator",
+                               "--file", str(signed), "--expected-sha256", clean["sha256"], "--json"],
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
+        (output / "signed-online.json").write_text(proc.stdout, encoding="utf-8")
+        online = json.loads(proc.stdout)
+        for name in ("sha256", "embedded_authenticode_digest", "authenticode_signature", "rfc3161_timestamp"):
+            assert check(online, name)["status"] == "PASS", online
+        rc = check(online, "revocation_checking")
+        assert rc["status"] in ("PASS", "FAIL"), online
+        assert proc.returncode == {"PASS":0, "WARNING":1, "FAIL":2}[online["overall_status"]], online
+        if rc["status"] == "FAIL":
+            assert online["overall_status"] == "FAIL", online
+        print("Observed online revocation verdict:", rc["status"], online["overall_status"])
         evidence = {"commit": os.getenv("GITHUB_SHA", "local"), "source": URL,
                     "signed_sha256": hashlib.sha256(signed.read_bytes()).hexdigest(),
                     "tampered_sha256": hashlib.sha256(tampered.read_bytes()).hexdigest(),
                     "outcomes": {"signed_offline": clean["overall_status"], "tampered": altered["overall_status"],
-                                 "unsigned": reject["overall_status"]}, "executed_samples": False}
+                                 "unsigned": reject["overall_status"], "signed_online": online["overall_status"],
+                                 "online_revocation": rc["status"]}, "executed_samples": False}
         (output / "evidence.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
         print(json.dumps(evidence, indent=2))
 
