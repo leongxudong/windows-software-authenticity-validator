@@ -7,7 +7,7 @@ name = "windows-software-authenticity-validator"
 version = "0.2.0"
 description = "Safely download and validate Windows software Authenticode signatures"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 license = "MIT"
 authors = [{ name = "Leong Xudong" }]
 keywords = ["authenticode", "code-signing", "powershell", "security", "windows"]

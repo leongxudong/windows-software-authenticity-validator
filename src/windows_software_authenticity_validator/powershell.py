@@ -22,7 +22,7 @@ def resolve_powershell(explicit_path: Optional[str] = None) -> str:
             return str(candidate)
         raise InspectionError(f"PowerShell executable was not found: {explicit_path}")
 
-    for candidate in ("powershell.exe", "pwsh.exe", "powershell", "pwsh"):
+    for candidate in ("pwsh.exe", "powershell.exe", "pwsh", "powershell"):
         resolved = shutil.which(candidate)
         if resolved:
             return resolved

@@ -44,7 +44,7 @@ the signed `SpcIndirectDataContent` structure.
 ## Requirements
 
 - Windows 10, Windows 11, or a supported Windows Server release
-- Python 3.9 or newer
+- Python 3.11 or newer
 - Windows PowerShell 5.1 or PowerShell 7
 - Network access to the download host and, by default, certificate revocation services
 

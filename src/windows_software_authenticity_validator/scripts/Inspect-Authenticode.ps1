@@ -13,6 +13,11 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+# A PowerShell 7 parent can pass an incompatible module path to Windows PowerShell.
+# Use the selected engine's trusted built-in modules instead of user modules.
+$env:PSModulePath = Join-Path $PSHOME 'Modules'
+Import-Module (Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1') -ErrorAction Stop
+Import-Module (Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Security\Microsoft.PowerShell.Security.psd1') -ErrorAction Stop
 
 function Convert-Certificate {
     param([System.Security.Cryptography.X509Certificates.X509Certificate2]$Certificate)
